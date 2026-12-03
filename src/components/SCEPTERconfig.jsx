@@ -4050,6 +4050,22 @@ export default function SCEPTERConfig({ savedData, freshSession = false }) {
     setSelectedLocations([]);
   };
 
+  // Show the pin immediately. The FCC state lookup only corrects the label.
+  const queueStateCodeLabel = useCallback((locId, lat, lng, localCode) => {
+    resolveStateCodeFromCoords(lat, lng).then((code) => {
+      if (!code || code === localCode) return;
+      const prefix = `${localCode}_Location_`;
+      setSelectedLocations((prev) =>
+        prev.map((loc) => {
+          if (loc.id !== locId || !String(loc.label).startsWith(prefix)) return loc;
+          const rest = String(loc.label).slice(prefix.length);
+          if (!/^\d+$/.test(rest)) return loc;
+          return { ...loc, label: `${code}_Location_${rest}` };
+        })
+      );
+    });
+  }, []);
+
   const addLocationsFromPaste = useCallback(async () => {
     setPasteCoordsFeedback(null);
     const { pairs, errors } = parsePastedCoordinateList(pasteCoordsText);
@@ -4081,22 +4097,27 @@ export default function SCEPTERConfig({ savedData, freshSession = false }) {
 
       for (let i = 0; i < toAdd.length; i++) {
         const { lat, lng, label: pastedLabel } = toAdd[i];
-        const stateCodeResolved =
-          (await resolveStateCodeFromCoords(lat, lng)) || getStateCodeFromCoords(lat, lng) || 'LOC';
+        const localCode = getStateCodeFromCoords(lat, lng) || 'LOC';
         const nextIndex = selectedLocations.length + i + 1;
         newLocs.push({
           id: `paste-${stamp}-${i}`,
           lat,
           lng,
-          label: pastedLabel || `${stateCodeResolved}_Location_${nextIndex}`,
+          label: pastedLabel || `${localCode}_Location_${nextIndex}`,
+          localCode,
+          autoLabel: !pastedLabel,
         });
       }
 
       setSelectedLocations((prev) => {
-        if (locationsUnlimited) return [...prev, ...newLocs];
+        const rows = newLocs.map(({ id, lat, lng, label }) => ({ id, lat, lng, label }));
+        if (locationsUnlimited) return [...prev, ...rows];
         const room = maxLocations - prev.length;
         if (room <= 0) return prev;
-        return [...prev, ...newLocs.slice(0, room)];
+        return [...prev, ...rows.slice(0, room)];
+      });
+      newLocs.forEach((loc) => {
+        if (loc.autoLabel) queueStateCodeLabel(loc.id, loc.lat, loc.lng, loc.localCode);
       });
 
       if (newLocs[0]) {
@@ -4119,7 +4140,7 @@ export default function SCEPTERConfig({ savedData, freshSession = false }) {
     } finally {
       setIsAddingPastedCoords(false);
     }
-  }, [pasteCoordsText, selectedLocations.length, maxLocations, locationsUnlimited, locationLimitLabel]);
+  }, [pasteCoordsText, selectedLocations.length, maxLocations, locationsUnlimited, locationLimitLabel, queueStateCodeLabel]);
 
   const updateLocationCoordText = useCallback((locId, field, text) => {
     const kind = field === 'lat' ? 'lat' : 'lng';
@@ -4203,23 +4224,24 @@ export default function SCEPTERConfig({ savedData, freshSession = false }) {
                 attribution='© Esri, DeLorme, NAVTEQ, TomTom, Intermap, iPC, USGS, FAO, NPS, NRCAN, GeoBase, Kadaster NL, Ordnance Survey, Esri Japan, METI, Esri China (Hong Kong), and the GIS User Community'
               />
               <MapClickHandler
-                onMapClick={async (clickedPoint) => {
-                  const stateCodeResolved =
-                    (await resolveStateCodeFromCoords(clickedPoint.lat, clickedPoint.lng)) || 'LOC';
+                onMapClick={(clickedPoint) => {
+                  const { lat, lng } = clickedPoint;
+                  const localCode = getStateCodeFromCoords(lat, lng) || 'LOC';
+                  const id = `loc-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
                   setSelectedLocations((prev) => {
                     if (Number.isFinite(maxLocations) && prev.length >= maxLocations) return prev;
                     const nextIndex = prev.length + 1;
-                    const label = `${stateCodeResolved}_Location_${nextIndex}`;
                     return [
                       ...prev,
                       {
-                        id: `loc-${Date.now()}-${nextIndex}`,
-                        lat: clickedPoint.lat,
-                        lng: clickedPoint.lng,
-                        label,
+                        id,
+                        lat,
+                        lng,
+                        label: `${localCode}_Location_${nextIndex}`,
                       },
                     ];
                   });
+                  queueStateCodeLabel(id, lat, lng, localCode);
                 }}
               />
               <MapZoomHandler center={mapCenter} zoom={mapZoom} />
