@@ -3407,9 +3407,8 @@ export default function SCEPTERConfig({ savedData, freshSession = false }) {
 
     const jobId = spinupJobId?.trim();
     const batchIdPreview = String(runModelBatchId ?? '').trim();
-    // Batch ZIP can use runModelBatchId alone; single-job path needs a job id and completed status.
     const modelIsCompleted = normalizeBaselineStatusToken(String(spinupStatus || '')) === 'completed';
-    const canDownload = Boolean(batchIdPreview) || (Boolean(jobId) && modelIsCompleted);
+    const canDownload = modelIsCompleted && Boolean(batchIdPreview || jobId);
     if (!canDownload) return;
 
     setIsDownloadingModel(true);
@@ -5135,7 +5134,7 @@ export default function SCEPTERConfig({ savedData, freshSession = false }) {
                                     : 'Resubmit from spin-up'}
                               </Button>
                             )}
-                            {(normalizeBaselineStatusToken(String(spinupStatus || '')) === 'completed' || !!runModelBatchId?.trim()) && (
+                            {normalizeBaselineStatusToken(String(spinupStatus || '')) === 'completed' && (
                               <Button
                                 type="button"
                                 data-coach-id="scepter-download"
