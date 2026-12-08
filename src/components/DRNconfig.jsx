@@ -155,6 +155,15 @@ const resolveSavedDrnJobId = (savedData) => {
   return match ? match[1] : null;
 };
 
+/** Saved runs can keep status "submitting" after the five pipeline steps already finished. */
+const savedDrnStepsLookComplete = (data) => {
+  if (!data) return false;
+  const label = String(data.currentStep || '');
+  if (/all\s+5\s+steps\s+completed/i.test(label)) return true;
+  const step = data.stepProgress;
+  return Number(step?.step) >= 5 && String(step?.status || '').toLowerCase() === 'completed';
+};
+
 const JobUsageSummary = ({ usage, label }) => {
   if (!usage?.resources && !usage?.aws_cost_estimate) return null;
   const r = usage.resources || {};
@@ -338,7 +347,9 @@ export default function DRNConfig({ savedData }) {
     setIsModelSaved(true);
 
     const restoredJobId = resolveSavedDrnJobId(savedData);
-    const restoredStatus = normalizeDrnJobStatus(savedData.status, savedData.completedAt);
+    const restoredStatus = savedDrnStepsLookComplete(savedData)
+      ? 'completed'
+      : normalizeDrnJobStatus(savedData.status, savedData.completedAt);
 
     if (restoredJobId) {
       console.log('Restoring job from saved model data, jobId:', restoredJobId);
@@ -1002,7 +1013,11 @@ export default function DRNConfig({ savedData }) {
             stepProgress: result.step_progress || null
           }).catch(error => console.error('Error updating saved model:', error));
         }
-      } else if (result.status === 'unknown') {
+      } else if (
+        result.status === 'unknown' &&
+        !(savedDrnStepsLookComplete(savedData) ||
+          savedDrnStepsLookComplete({ currentStep, stepProgress }))
+      ) {
         // Unknown status - might be transitioning, continue checking
         setFullPipelineStatus('unknown');
         // Update step information if available
@@ -1022,6 +1037,27 @@ export default function DRNConfig({ savedData }) {
         }
         // Continue polling to get updated status
         pollFullPipelineStatus(jobId);
+      } else if (
+        ['submitting', 'submitted', 'pending', 'unknown'].includes(result.status) &&
+        (savedDrnStepsLookComplete(savedData) ||
+          savedDrnStepsLookComplete({ currentStep, stepProgress }))
+      ) {
+        // API cache miss used to report "submitting" for a finished job. Keep the
+        // completed step record until Bouchet reports a real in-progress step.
+        setFullPipelineStatus('completed');
+        applyCompletedStepUi();
+        if (user && user.id) {
+          userService.updateUserModelByJobId(user.id, jobId, {
+            status: 'completed',
+            currentStep: 'All 5 Steps Completed',
+            stepProgress: {
+              step: 5,
+              name: 'Compile Results',
+              status: 'completed',
+            },
+            completedAt: new Date().toISOString(),
+          }).catch((error) => console.error('Error updating saved model:', error));
+        }
       } else {
         setFullPipelineStatus(result.status);
         // Update saved model in Account → My Models if it exists
@@ -1115,6 +1151,26 @@ export default function DRNConfig({ savedData }) {
           }
           if (result.step_progress) {
             setStepProgress(result.step_progress);
+          }
+        } else if (
+          ['submitting', 'submitted', 'pending', 'unknown'].includes(result.status) &&
+          (savedDrnStepsLookComplete(savedData) ||
+            savedDrnStepsLookComplete({ currentStep, stepProgress }))
+        ) {
+          setFullPipelineStatus('completed');
+          applyCompletedStepUi();
+          updateSavedJob(jobId, { status: 'completed' });
+          if (user && user.id) {
+            userService.updateUserModelByJobId(user.id, jobId, {
+              status: 'completed',
+              currentStep: 'All 5 Steps Completed',
+              stepProgress: {
+                step: 5,
+                name: 'Compile Results',
+                status: 'completed',
+              },
+              completedAt: new Date().toISOString(),
+            });
           }
         } else {
           // Update saved job status
