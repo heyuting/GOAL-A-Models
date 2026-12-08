@@ -2357,9 +2357,14 @@ export default function SCEPTERConfig({ savedData, freshSession = false }) {
   const modelRunInProgress = isModelRunInProgress(spinupStatus);
   const modelRunFailed = isModelRunRetryable(spinupStatus);
   const modelRunCompleted = isModelRunCompleted(spinupStatus);
-  const hasModelRunIds = Boolean(
-    String(spinupJobId || '').trim() || String(runModelBatchId || '').trim()
-  );
+  const savedRunTracking = savedData?.parameters?.runTracking || {};
+  const effectiveModelJobId = String(
+    spinupJobId || savedRunTracking.modelJobId || ''
+  ).trim();
+  const effectiveModelBatchId = String(
+    runModelBatchId || savedRunTracking.modelBatchId || ''
+  ).trim();
+  const hasModelRunIds = Boolean(effectiveModelJobId || effectiveModelBatchId);
   /** After spin-up finishes, allow a fresh model submit even if a prior attempt is stuck/lost. */
   const needsModelRunResubmit =
     hasModelRunIds || modelRunInProgress || modelRunFailed || Boolean(String(spinupStatus || '').trim());
@@ -3311,8 +3316,9 @@ export default function SCEPTERConfig({ savedData, freshSession = false }) {
   };
 
   const handleCheckSpinupStatus = async () => {
-    const jobId = spinupJobId?.trim();
-    const batchId = String(runModelBatchId ?? '').trim();
+    const savedRt = savedData?.parameters?.runTracking || {};
+    const jobId = String(spinupJobId || savedRt.modelJobId || '').trim();
+    const batchId = String(runModelBatchId || savedRt.modelBatchId || '').trim();
     if (!jobId && !batchId) {
       setSpinupError('No SCEPTER job/batch ID. Run the SCEPTER model first.');
       return;
@@ -3405,8 +3411,9 @@ export default function SCEPTERConfig({ savedData, freshSession = false }) {
   const handleDownloadResults = async () => {
     if (isDownloadingModel) return;
 
-    const jobId = spinupJobId?.trim();
-    const batchIdPreview = String(runModelBatchId ?? '').trim();
+    const savedRt = savedData?.parameters?.runTracking || {};
+    const jobId = String(spinupJobId || savedRt.modelJobId || '').trim();
+    const batchIdPreview = String(runModelBatchId || savedRt.modelBatchId || '').trim();
     const modelIsCompleted = normalizeBaselineStatusToken(String(spinupStatus || '')) === 'completed';
     const canDownload = modelIsCompleted && Boolean(batchIdPreview || jobId);
     if (!canDownload) return;
@@ -3422,7 +3429,7 @@ export default function SCEPTERConfig({ savedData, freshSession = false }) {
     };
 
     try {
-      const batchIdNorm = String(runModelBatchId ?? '').trim();
+      const batchIdNorm = batchIdPreview;
       const canTryBatch = Boolean(batchIdNorm);
 
       let batchResponse = null;
@@ -3774,8 +3781,13 @@ export default function SCEPTERConfig({ savedData, freshSession = false }) {
     try {
       const full = buildScepterModelDataPayload(savedModelName || undefined);
       full.parameters = full.parameters || {};
+      const savedRt = savedData?.parameters?.runTracking || {};
       full.parameters.runTracking = {
         ...(full.parameters.runTracking || {}),
+        modelJobId:
+          full.parameters.runTracking?.modelJobId || savedRt.modelJobId || null,
+        modelBatchId:
+          full.parameters.runTracking?.modelBatchId || savedRt.modelBatchId || '',
         modelStatus: 'completed',
       };
       const { name: _omitName, ...syncPayload } = full;
@@ -5115,7 +5127,7 @@ export default function SCEPTERConfig({ savedData, freshSession = false }) {
                               type="button"
                               data-coach-id="scepter-model-status"
                               onClick={handleCheckSpinupStatus}
-                              disabled={isCheckingSpinupStatus || (!hasModelRunIds && !modelRunFailed)}
+                              disabled={isCheckingSpinupStatus || (!hasModelRunIds && !modelRunFailed && !modelRunCompleted)}
                               className="bg-yellow-500 text-white hover:bg-yellow-600 rounded-md py-1.5 px-3 text-sm disabled:opacity-50"
                             >
                               {isCheckingSpinupStatus ? 'Checking...' : 'Check status'}
@@ -5134,7 +5146,7 @@ export default function SCEPTERConfig({ savedData, freshSession = false }) {
                                     : 'Resubmit from spin-up'}
                               </Button>
                             )}
-                            {normalizeBaselineStatusToken(String(spinupStatus || '')) === 'completed' && (
+                            {modelRunCompleted && hasModelRunIds && (
                               <Button
                                 type="button"
                                 data-coach-id="scepter-download"
