@@ -1807,7 +1807,8 @@ export default function SCEPTERConfig({ savedData, freshSession = false }) {
   const lastRunTrackingSnapshotRef = useRef('');
   const [showNameModal, setShowNameModal] = useState(false);
   const [modelName, setModelName] = useState('');
-  /** Step 2 save always creates a new saved model dataset. */
+  /** Which Save button opened the name dialog: spin-up results, or the ERW model run. */
+  const [saveStage, setSaveStage] = useState('spinup');
   const [saveAsNewModel, setSaveAsNewModel] = useState(false);
   const [baselineJobUsage, setBaselineJobUsage] = useState(null);
   const [modelRunUsage, setModelRunUsage] = useState(null);
@@ -2365,6 +2366,15 @@ export default function SCEPTERConfig({ savedData, freshSession = false }) {
     runModelBatchId || savedRunTracking.modelBatchId || ''
   ).trim();
   const hasModelRunIds = Boolean(effectiveModelJobId || effectiveModelBatchId);
+  const savedBaselineJobIds = Array.isArray(savedRunTracking.baselineJobIds)
+    ? savedRunTracking.baselineJobIds.map((id) => String(id || '').trim()).filter(Boolean)
+    : [];
+  const hasSpinupRetrievalIds = Boolean(
+    String(baselineJobId || savedRunTracking.baselineJobId || '').trim() ||
+    String(baselineBatchId || savedRunTracking.baselineBatchId || '').trim() ||
+    baselineJobIds.length ||
+    savedBaselineJobIds.length
+  );
   const modelRunIdMissing =
     Boolean(String(spinupStatus || '').trim()) &&
     spinupStatus !== 'waiting_for_spinup' &&
@@ -3690,6 +3700,10 @@ export default function SCEPTERConfig({ savedData, freshSession = false }) {
       nameOverride && String(nameOverride).trim()
         ? String(nameOverride).trim()
         : getDefaultScepterModelName({ includeSpinup: true, preferExistingName: true });
+    const savedRt = savedData?.parameters?.runTracking || {};
+    const savedBaselineIds = Array.isArray(savedRt.baselineJobIds)
+      ? savedRt.baselineJobIds.map((id) => String(id || '').trim()).filter(Boolean)
+      : [];
 
     return {
       name: defaultName,
@@ -3705,13 +3719,13 @@ export default function SCEPTERConfig({ savedData, freshSession = false }) {
         targetPH,
         practiceVarsByLocation: practiceVarsById,
         runTracking: {
-          baselineJobId: baselineJobId || null,
-          baselineJobIds,
-          baselineBatchId: baselineBatchId || '',
-          baselineStatus: baselineStatus || null,
-          modelJobId: spinupJobId || null,
-          modelBatchId: runModelBatchId || '',
-          modelStatus: spinupStatus || null,
+          baselineJobId: baselineJobId || savedRt.baselineJobId || null,
+          baselineJobIds: baselineJobIds.length ? baselineJobIds : savedBaselineIds,
+          baselineBatchId: String(baselineBatchId || savedRt.baselineBatchId || '').trim(),
+          baselineStatus: baselineStatus || savedRt.baselineStatus || null,
+          modelJobId: spinupJobId || savedRt.modelJobId || null,
+          modelBatchId: String(runModelBatchId || savedRt.modelBatchId || '').trim(),
+          modelStatus: spinupStatus || savedRt.modelStatus || null,
         },
       },
       siteData: selectedSite,
@@ -3732,6 +3746,7 @@ export default function SCEPTERConfig({ savedData, freshSession = false }) {
     runModelBatchId,
     spinupStatus,
     selectedSite,
+    savedData,
   ]);
 
   const persistCompletedSpinup = async () => {
@@ -3813,17 +3828,30 @@ export default function SCEPTERConfig({ savedData, freshSession = false }) {
   };
   persistCompletedModelRunRef.current = persistCompletedModelRun;
 
-  const handleSaveModelClick = ({ asNew = false } = {}) => {
+  const handleSaveModelClick = ({ stage = 'spinup' } = {}) => {
     if (!user || !hasAnyLocation) {
       return;
     }
-    setSaveAsNewModel(asNew);
+    if (stage === 'model') {
+      if (!hasModelRunIds) {
+        setSpinupError(
+          'Save on this step stores the ERW model job and batch ids used to retrieve the simulation results. Run the model first. If this run is already finished and those ids are missing, the results cannot be saved from this page.'
+        );
+        return;
+      }
+    } else if (!hasSpinupRetrievalIds) {
+      setBaselineError(
+        'Save on this step stores the spin-up job and batch ids used to retrieve spin-up results. Run spin-up first.'
+      );
+      return;
+    }
+    setSaveStage(stage);
+    setSaveAsNewModel(false);
     setModelName(
-      getDefaultScepterModelName(
-        asNew
-          ? { includeSpinup: false, preferExistingName: false }
-          : { includeSpinup: true, preferExistingName: Boolean(activeModelId) }
-      )
+      getDefaultScepterModelName({
+        includeSpinup: stage !== 'model',
+        preferExistingName: Boolean(activeModelId),
+      })
     );
     setShowNameModal(true);
   };
@@ -3856,7 +3884,11 @@ export default function SCEPTERConfig({ savedData, freshSession = false }) {
           throw new Error('Failed to update model. Please try again.');
         }
         setSavedModelName(trimmedName);
-        alert(`Model name updated to "${trimmedName}".`);
+        alert(
+          saveStage === 'model'
+            ? `Saved ERW model run "${trimmedName}". Reopen it from My Models to retrieve the simulation results.`
+            : `Saved spin-up "${trimmedName}". Reopen it from My Models to retrieve the spin-up results.`
+        );
       } else {
         // Create new model
         const created = await userService.saveUserModel(user.id, modelData);
@@ -3870,7 +3902,11 @@ export default function SCEPTERConfig({ savedData, freshSession = false }) {
           setActiveModelId(createdId);
         }
         setSavedModelName(trimmedName);
-        alert(`Model saved as "${trimmedName}".`);
+        alert(
+          saveStage === 'model'
+            ? `Saved ERW model run "${trimmedName}". Reopen it from My Models to retrieve the simulation results.`
+            : `Saved spin-up "${trimmedName}". Reopen it from My Models to retrieve the spin-up results.`
+        );
       }
     } catch (error) {
       console.error('Error saving model:', error);
@@ -4431,10 +4467,10 @@ export default function SCEPTERConfig({ savedData, freshSession = false }) {
               {!savedData && (() => {
                 const allSteps = [
                   { id: 'scepter-add-sites', page: 1, title: 'Add a site', text: 'Click the map, paste coordinates, or choose Use USGS sites to add at least one site.', placement: 'left' },
-                  { id: 'scepter-save', page: 1, title: 'Save Model', text: 'Click Save Model so you can reopen this run later from Account → My Models.', placement: 'left' },
+                  { id: 'scepter-save', page: 1, title: 'Save Spin-Up', text: 'Click Save Spin-Up after spin-up starts. This stores the spin-up ids so you can retrieve those results from Account → My Models.', placement: 'left' },
                   { id: 'scepter-continue', page: 1, title: 'Run Spin-Up', text: 'Click “Run Spin-Up and Continue” to start spin-up.', placement: 'left' },
                   { id: 'scepter-spinup-status', page: 1, title: 'Check spin-up', text: 'Click Check status below until spin-up is completed.', placement: 'left' },
-                  { id: 'scepter-save', page: 2, title: 'Save Model', text: 'Optional: save a new model with your practice variables from Account → My Models.', placement: 'left' },
+                  { id: 'scepter-save', page: 2, title: 'Save Model Run', text: 'Click Save Model Run after the ERW simulation is submitted. This stores the model job and batch ids so you can retrieve those results from Account → My Models.', placement: 'left' },
                   { id: 'scepter-run', page: 2, title: 'Run Model', text: 'Set practice variables, then click Run Model.', placement: 'left' },
                   { id: 'scepter-model-status', page: 2, title: 'Check model status', text: 'Click Check status while the model run is in progress.', placement: 'left' },
                   { id: 'scepter-download', page: 2, title: 'Download results', text: 'Model finished — click Download for your ZIP.', placement: 'left' },
@@ -4801,12 +4837,12 @@ export default function SCEPTERConfig({ savedData, freshSession = false }) {
                     <Button
                       type="button"
                       data-coach-id="scepter-save"
-                      onClick={() => handleSaveModelClick()}
+                      onClick={() => handleSaveModelClick({ stage: 'spinup' })}
                       disabled={isSaving || !hasAnyLocation || !user}
-                      title={!user ? 'Log in to save a model.' : !hasAnyLocation ? 'Add at least one site before saving.' : undefined}
+                      title={!user ? 'Log in to save a model.' : !hasAnyLocation ? 'Add at least one site before saving.' : 'Stores the spin-up job and batch ids used to retrieve spin-up results.'}
                       className="w-full bg-purple-500 hover:bg-purple-600 text-white py-2 rounded-md font-semibold disabled:opacity-50"
                     >
-                      {isSaving ? 'Saving...' : activeModelId ? 'Update Model' : 'Save Model'}
+                      {isSaving ? 'Saving...' : activeModelId ? 'Update Spin-Up' : 'Save Spin-Up'}
                     </Button>
 
                     <Button
@@ -5199,18 +5235,18 @@ export default function SCEPTERConfig({ savedData, freshSession = false }) {
                         </div>
                       </div>
                     <p className="text-xs text-gray-500">
-                      Tip: save here to create a new model with practice variables (or save on Step 1 before spin-up).
+                      Saves the ERW model job and batch ids so you can reopen this simulation and download its results.
                     </p>
                     <div className="grid grid-cols-1 gap-3">
                       <Button
                         type="button"
                         data-coach-id="scepter-save"
-                        onClick={() => handleSaveModelClick({ asNew: true })}
+                        onClick={() => handleSaveModelClick({ stage: 'model' })}
                         disabled={isSaving || !hasAnyLocation || !user}
-                        title={!user ? 'Log in to save a model.' : !hasAnyLocation ? 'Add at least one site before saving.' : undefined}
+                        title={!user ? 'Log in to save a model.' : !hasAnyLocation ? 'Add at least one site before saving.' : 'Stores the ERW model job and batch ids used to retrieve simulation results.'}
                         className="w-full bg-purple-500 hover:bg-purple-600 text-white py-2 rounded-md font-semibold disabled:opacity-50"
                       >
-                        {isSaving ? 'Saving...' : 'Save Model'}
+                        {isSaving ? 'Saving...' : activeModelId ? 'Update Model Run' : 'Save Model Run'}
                       </Button>
                       <Button
                         type="button"
