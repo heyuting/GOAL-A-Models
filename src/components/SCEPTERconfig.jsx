@@ -2365,6 +2365,10 @@ export default function SCEPTERConfig({ savedData, freshSession = false }) {
     runModelBatchId || savedRunTracking.modelBatchId || ''
   ).trim();
   const hasModelRunIds = Boolean(effectiveModelJobId || effectiveModelBatchId);
+  const modelRunIdMissing =
+    Boolean(String(spinupStatus || '').trim()) &&
+    spinupStatus !== 'waiting_for_spinup' &&
+    !hasModelRunIds;
   /** After spin-up finishes, allow a fresh model submit even if a prior attempt is stuck/lost. */
   const needsModelRunResubmit =
     hasModelRunIds || modelRunInProgress || modelRunFailed || Boolean(String(spinupStatus || '').trim());
@@ -3320,7 +3324,9 @@ export default function SCEPTERConfig({ savedData, freshSession = false }) {
     const jobId = String(spinupJobId || savedRt.modelJobId || '').trim();
     const batchId = String(runModelBatchId || savedRt.modelBatchId || '').trim();
     if (!jobId && !batchId) {
-      setSpinupError('No SCEPTER job/batch ID. Run the SCEPTER model first.');
+      setSpinupError(
+        'This model run has no saved job id or batch id, so Check status and Download cannot find it.'
+      );
       return;
     }
     setIsCheckingSpinupStatus(true);
@@ -5092,12 +5098,12 @@ export default function SCEPTERConfig({ savedData, freshSession = false }) {
                                   : 'Run Model'}
                         </Button>
 
-                        <div className={`p-3 rounded-lg text-sm ${spinupStatus === 'completed' ? 'bg-green-100 text-green-700' : spinupStatus === 'running' ? 'bg-blue-100 text-blue-700' : spinupStatus === 'failed' || spinupStatus === 'error' ? 'bg-red-100 text-red-700' : spinupStatus === 'pending' || spinupStatus === 'submitted' || spinupStatus === 'waiting_for_spinup' ? 'bg-yellow-100 text-yellow-700' : 'bg-gray-100 text-gray-700'}`}>
+                        <div className={`p-3 rounded-lg text-sm ${modelRunIdMissing ? 'bg-yellow-100 text-yellow-800' : spinupStatus === 'completed' ? 'bg-green-100 text-green-700' : spinupStatus === 'running' ? 'bg-blue-100 text-blue-700' : spinupStatus === 'failed' || spinupStatus === 'error' ? 'bg-red-100 text-red-700' : spinupStatus === 'pending' || spinupStatus === 'submitted' || spinupStatus === 'waiting_for_spinup' ? 'bg-yellow-100 text-yellow-700' : 'bg-gray-100 text-gray-700'}`}>
                           <div className="min-w-0">
-                            {runModelBatchId?.trim() ? (
+                            {effectiveModelBatchId ? (
                               <div className="text-sm mt-1">
                                 <span className="font-semibold">Model batch id:</span>{' '}
-                                <span className="text-sm">{runModelBatchId}</span>
+                                <span className="text-sm">{effectiveModelBatchId}</span>
                               </div>
                             ) : null}
                             <div className="text-sm">
@@ -5108,6 +5114,12 @@ export default function SCEPTERConfig({ savedData, freshSession = false }) {
                                   : (baselineStatus && baselineStatus !== 'completed' ? 'waiting for spin-up to complete' : 'idle')}
                               </span>
                             </div>
+                            {modelRunIdMissing && (
+                              <div className="text-xs mt-2">
+                                This run is marked {spinupStatus}, but its job id and batch id were not saved.
+                                Check status and Download cannot find the files. If you still need them, look on Bouchet for the scepter_batch_… folder from this run.
+                              </div>
+                            )}
                             {spinupError && <div>{spinupError}</div>}
                             {modelRunFailed && spinupIsCompleted && (
                               <div className="text-xs mt-2">
@@ -5127,7 +5139,7 @@ export default function SCEPTERConfig({ savedData, freshSession = false }) {
                               type="button"
                               data-coach-id="scepter-model-status"
                               onClick={handleCheckSpinupStatus}
-                              disabled={isCheckingSpinupStatus || (!hasModelRunIds && !modelRunFailed && !modelRunCompleted)}
+                              disabled={isCheckingSpinupStatus || !hasModelRunIds}
                               className="bg-yellow-500 text-white hover:bg-yellow-600 rounded-md py-1.5 px-3 text-sm disabled:opacity-50"
                             >
                               {isCheckingSpinupStatus ? 'Checking...' : 'Check status'}
