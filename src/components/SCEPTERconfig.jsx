@@ -1817,6 +1817,8 @@ export default function SCEPTERConfig({ savedData, freshSession = false }) {
   const [showRestoreSpinup, setShowRestoreSpinup] = useState(false);
   /** After restore, auto-advance to Step 2 once spin-up status becomes completed. */
   const pendingRestoreAdvanceRef = useRef(false);
+  const savedModelStatusRefreshKeyRef = useRef('');
+  const checkSpinupStatusRef = useRef(null);
 
   const hasAnyLocation = selectedLocations.length > 0;
   const hasAnyRunTrackingId = Boolean(
@@ -3355,6 +3357,29 @@ export default function SCEPTERConfig({ savedData, freshSession = false }) {
       setIsCheckingSpinupStatus(false);
     }
   };
+
+  checkSpinupStatusRef.current = handleCheckSpinupStatus;
+
+  // Saved models persist modelStatus at save time, which is often still "submitted"
+  // after the Bouchet job has finished. Refresh once when that saved run is opened.
+  useEffect(() => {
+    if (!savedData) {
+      savedModelStatusRefreshKeyRef.current = '';
+      return;
+    }
+    const rt = savedData.parameters?.runTracking;
+    if (!rt || typeof rt !== 'object') return;
+    const expectedBatch = String(rt.modelBatchId || '').trim();
+    const expectedJob = String(rt.modelJobId || '').trim();
+    if (!expectedBatch && !expectedJob) return;
+    const jobId = String(spinupJobId || '').trim();
+    const batchId = String(runModelBatchId || '').trim();
+    if (batchId !== expectedBatch || jobId !== expectedJob) return;
+    const key = `${savedData.id || 'saved'}|${batchId}|${jobId}`;
+    if (savedModelStatusRefreshKeyRef.current === key) return;
+    savedModelStatusRefreshKeyRef.current = key;
+    checkSpinupStatusRef.current?.();
+  }, [savedData, spinupJobId, runModelBatchId]);
 
   const handleDownloadResults = async () => {
     if (isDownloadingModel) return;
