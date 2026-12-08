@@ -1829,6 +1829,7 @@ export default function SCEPTERConfig({ savedData, freshSession = false }) {
   const savedModelStatusRefreshKeyRef = useRef('');
   const checkSpinupStatusRef = useRef(null);
   const persistCompletedSpinupRef = useRef(null);
+  const persistCompletedModelRunRef = useRef(null);
 
   const hasAnyLocation = selectedLocations.length > 0;
   const hasAnyRunTrackingId = Boolean(
@@ -3339,6 +3340,9 @@ export default function SCEPTERConfig({ savedData, freshSession = false }) {
         'unknown';
       setSpinupStatus(status);
       setSpinupError(result?.error ? formatApiError(result.error) : null);
+      if (normalizeBaselineStatusToken(String(status || '')) === 'completed') {
+        persistCompletedModelRunRef.current?.();
+      }
       if (batchId && result?.usage_summary) {
         setModelRunUsage({
           resources: {
@@ -3758,6 +3762,39 @@ export default function SCEPTERConfig({ savedData, freshSession = false }) {
     }
   };
   persistCompletedSpinupRef.current = persistCompletedSpinup;
+
+  const persistCompletedModelRun = async () => {
+    try {
+      localStorage.setItem('scepter_model_status', 'completed');
+    } catch {
+      // Ignore localStorage write errors
+    }
+
+    const modelId = activeModelId || savedData?.id;
+    if (!user?.id || !modelId) return;
+    try {
+      const full = buildScepterModelDataPayload(savedModelName || undefined);
+      full.parameters = full.parameters || {};
+      full.parameters.runTracking = {
+        ...(full.parameters.runTracking || {}),
+        modelStatus: 'completed',
+      };
+      const { name: _omitName, ...syncPayload } = full;
+      await userService.updateUserModel(user.id, modelId, syncPayload);
+      lastRunTrackingSnapshotRef.current = JSON.stringify({
+        baselineJobId: baselineJobId || null,
+        baselineJobIds,
+        baselineBatchId: baselineBatchId || '',
+        baselineStatus: baselineStatus || null,
+        modelJobId: spinupJobId || null,
+        modelBatchId: runModelBatchId || '',
+        modelStatus: 'completed',
+      });
+    } catch (error) {
+      console.error('Error saving completed model-run status:', error);
+    }
+  };
+  persistCompletedModelRunRef.current = persistCompletedModelRun;
 
   const handleSaveModelClick = ({ asNew = false } = {}) => {
     if (!user || !hasAnyLocation) {
