@@ -915,6 +915,29 @@ export default function DRNConfig({ savedData }) {
     }
   };
 
+  const persistCompletedDrnModel = (jobId) => {
+    updateSavedJob(jobId, { status: 'completed' });
+    if (!user?.id) return;
+    const payload = {
+      status: 'completed',
+      currentStep: 'All 5 Steps Completed',
+      stepProgress: {
+        step: 5,
+        name: 'Compile Results',
+        status: 'completed',
+      },
+      completedAt: new Date().toISOString(),
+    };
+    const writes = [];
+    if (savedData?.id) {
+      writes.push(userService.updateUserModel(user.id, savedData.id, payload));
+    }
+    writes.push(userService.updateUserModelByJobId(user.id, jobId, payload));
+    Promise.all(writes).catch((error) =>
+      console.error('Error saving completed DRN status:', error)
+    );
+  };
+
   const checkFullPipelineStatus = async (jobId) => {
     if (!jobId) return;
 
@@ -987,19 +1010,8 @@ export default function DRNConfig({ savedData }) {
 
       if (result.status === 'completed') {
         setFullPipelineStatus('completed');
-        // Update saved model in Account → My Models if it exists
-        if (user && user.id) {
-          userService.updateUserModelByJobId(user.id, jobId, {
-            status: 'completed',
-            currentStep: 'All 5 Steps Completed',
-            stepProgress: {
-              step: 5,
-              name: 'Compile Results',
-              status: 'completed'
-            },
-            completedAt: new Date().toISOString()
-          }).catch(error => console.error('Error updating saved model:', error));
-        }
+        applyCompletedStepUi();
+        persistCompletedDrnModel(jobId);
         // Fetch results
         fetchFullPipelineResults(jobId);
       } else if (result.status === 'failed') {
@@ -1046,18 +1058,7 @@ export default function DRNConfig({ savedData }) {
         // completed step record until Bouchet reports a real in-progress step.
         setFullPipelineStatus('completed');
         applyCompletedStepUi();
-        if (user && user.id) {
-          userService.updateUserModelByJobId(user.id, jobId, {
-            status: 'completed',
-            currentStep: 'All 5 Steps Completed',
-            stepProgress: {
-              step: 5,
-              name: 'Compile Results',
-              status: 'completed',
-            },
-            completedAt: new Date().toISOString(),
-          }).catch((error) => console.error('Error updating saved model:', error));
-        }
+        persistCompletedDrnModel(jobId);
       } else {
         setFullPipelineStatus(result.status);
         // Update saved model in Account → My Models if it exists
@@ -1101,21 +1102,8 @@ export default function DRNConfig({ savedData }) {
 
         if (result.status === 'completed') {
           setFullPipelineStatus('completed');
-          // Update saved job status
-          updateSavedJob(jobId, { status: 'completed' });
-          // Update saved model in Account → My Models if it exists
-          if (user && user.id) {
-            userService.updateUserModelByJobId(user.id, jobId, {
-              status: 'completed',
-              currentStep: 'All 5 Steps Completed',
-              stepProgress: {
-                step: 5,
-                name: 'Compile Results',
-                status: 'completed'
-              },
-              completedAt: new Date().toISOString()
-            });
-          }
+          applyCompletedStepUi();
+          persistCompletedDrnModel(jobId);
           // Update step information even when completed (to show final step)
           if (result.current_step) {
             setCurrentStep(result.current_step);
@@ -1159,19 +1147,7 @@ export default function DRNConfig({ savedData }) {
         ) {
           setFullPipelineStatus('completed');
           applyCompletedStepUi();
-          updateSavedJob(jobId, { status: 'completed' });
-          if (user && user.id) {
-            userService.updateUserModelByJobId(user.id, jobId, {
-              status: 'completed',
-              currentStep: 'All 5 Steps Completed',
-              stepProgress: {
-                step: 5,
-                name: 'Compile Results',
-                status: 'completed',
-              },
-              completedAt: new Date().toISOString(),
-            });
-          }
+          persistCompletedDrnModel(jobId);
         } else {
           // Update saved job status
           updateSavedJob(jobId, { status: result.status });
