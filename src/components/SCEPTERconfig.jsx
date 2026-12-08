@@ -1828,6 +1828,7 @@ export default function SCEPTERConfig({ savedData, freshSession = false }) {
   const pendingRestoreAdvanceRef = useRef(false);
   const savedModelStatusRefreshKeyRef = useRef('');
   const checkSpinupStatusRef = useRef(null);
+  const persistCompletedSpinupRef = useRef(null);
 
   const hasAnyLocation = selectedLocations.length > 0;
   const hasAnyRunTrackingId = Boolean(
@@ -2951,6 +2952,7 @@ export default function SCEPTERConfig({ savedData, freshSession = false }) {
         }
         setBaselineError(null);
         if (status === 'completed') {
+          persistCompletedSpinupRef.current?.();
           return;
         }
         if (['running', 'submitting', 'queued', 'pending', 'submitted'].includes(status)) {
@@ -3254,6 +3256,9 @@ export default function SCEPTERConfig({ savedData, freshSession = false }) {
         setBaselineStatus(status);
         setBaselineError(result?.error ? formatApiError(result.error) : null);
         setBaselineCheckInfo(`Checked ${checkedAt}: ${status}${result?.error ? ` — ${result.error}` : ''}.`);
+        if (normalizeBaselineStatusToken(String(status || '')) === 'completed') {
+          persistCompletedSpinupRef.current?.();
+        }
         return;
       }
       if (!ids.length) {
@@ -3275,6 +3280,9 @@ export default function SCEPTERConfig({ savedData, freshSession = false }) {
       setBaselineStatus(status);
       setBaselineError(error ? formatApiError(error) : null);
       setBaselineJobUsage(aggregateUsageFromStatusRows(rows));
+      if (normalizeBaselineStatusToken(String(status || '')) === 'completed') {
+        persistCompletedSpinupRef.current?.();
+      }
       if (status === 'unknown' && rows[0]?.result && typeof rows[0].result === 'object') {
         const keys = Object.keys(rows[0].result).filter((k) => !k.startsWith('_')).slice(0, 12);
         setBaselineCheckInfo(
@@ -3709,6 +3717,47 @@ export default function SCEPTERConfig({ savedData, freshSession = false }) {
     spinupStatus,
     selectedSite,
   ]);
+
+  const persistCompletedSpinup = async () => {
+    const checkpoint = {
+      baselineJobId: baselineJobId || baselineJobIds[0] || null,
+      baselineJobIds,
+      baselineBatchId: baselineBatchId || '',
+      baselineStatus: 'completed',
+      completedAt: new Date().toISOString(),
+    };
+    try {
+      localStorage.setItem('scepter_baseline_status', 'completed');
+      localStorage.setItem('scepter_spinup_checkpoint', JSON.stringify(checkpoint));
+    } catch {
+      // Ignore localStorage write errors
+    }
+
+    const modelId = activeModelId || savedData?.id;
+    if (!user?.id || !modelId) return;
+    try {
+      const full = buildScepterModelDataPayload(savedModelName || undefined);
+      full.parameters = full.parameters || {};
+      full.parameters.runTracking = {
+        ...(full.parameters.runTracking || {}),
+        baselineStatus: 'completed',
+      };
+      const { name: _omitName, ...syncPayload } = full;
+      await userService.updateUserModel(user.id, modelId, syncPayload);
+      lastRunTrackingSnapshotRef.current = JSON.stringify({
+        baselineJobId: baselineJobId || null,
+        baselineJobIds,
+        baselineBatchId: baselineBatchId || '',
+        baselineStatus: 'completed',
+        modelJobId: spinupJobId || null,
+        modelBatchId: runModelBatchId || '',
+        modelStatus: spinupStatus || null,
+      });
+    } catch (error) {
+      console.error('Error saving completed spin-up status:', error);
+    }
+  };
+  persistCompletedSpinupRef.current = persistCompletedSpinup;
 
   const handleSaveModelClick = ({ asNew = false } = {}) => {
     if (!user || !hasAnyLocation) {
