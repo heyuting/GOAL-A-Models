@@ -9,6 +9,13 @@ import AlkalinityScatterPlot from './AlkalinityScatterPlot';
 import 'leaflet/dist/leaflet.css';
 import { usStates } from "@/data/usStates";
 
+delete L.Icon.Default.prototype._getIconUrl;
+L.Icon.Default.mergeOptions({
+  iconUrl: "/images/marker-icon.png",
+  iconRetinaUrl: "/images/marker-icon-2x.png",
+  shadowUrl: "/images/marker-shadow.png",
+});
+
 // Add a new component for handling map zoom
 function MapZoomHandler({ center, zoom }) {
   const map = useMap();

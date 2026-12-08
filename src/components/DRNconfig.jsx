@@ -1970,16 +1970,19 @@ export default function DRNConfig({ savedData }) {
                 const canContinue =
                   (locationMode === 'single' && selectedLocations.length >= 1) ||
                   (locationMode === 'multiple' && selectedLocations.length >= 2 && outletCheckStatus === 'same');
-                const steps = [
-                  { id: 'drn-mode-single', title: 'Choose a mode', text: 'Click option A or B to start.', placement: 'right' },
-                  { id: 'drn-map', title: 'Pick a location', text: 'Click the map to place your site inside CONUS.', placement: 'right' },
-                  { id: 'drn-outlet-check', title: 'Check outlets', text: 'Click here to confirm sites share the same outlet.', placement: 'left' },
-                  { id: 'drn-continue', title: 'Continue', text: 'Click Continue to set model parameters.', placement: 'left' },
-                  { id: 'drn-run', title: 'Run the model', text: 'When parameters look good, click Run DRN Model.', placement: 'left' },
-                  { id: 'drn-check-status', title: 'Check progress', text: 'Click Check Status while the job runs.', placement: 'left' },
-                  { id: 'drn-download', title: 'Download results', text: 'Job finished — click to download your ZIP.', placement: 'left' },
-                  { id: 'drn-save', title: 'Save this run', text: 'Save so you can reopen it from Account → My Models.', placement: 'left' },
+                const allSteps = [
+                  { id: 'drn-mode-single', page: 1, title: 'Choose a mode', text: 'Click option A or B to start.', placement: 'right' },
+                  { id: 'drn-map', page: 1, title: 'Pick a location', text: 'Click the map to place your site inside CONUS.', placement: 'right' },
+                  { id: 'drn-outlet-check', page: 1, title: 'Check outlets', text: 'Click here to confirm sites share the same outlet.', placement: 'left' },
+                  { id: 'drn-continue', page: 1, title: 'Continue', text: 'Click Continue to set model parameters.', placement: 'left' },
+                  { id: 'drn-run', page: 2, title: 'Run the model', text: 'When parameters look good, click Run DRN Model.', placement: 'left' },
+                  { id: 'drn-check-status', page: 2, title: 'Check progress', text: 'Click Check Status while the job runs.', placement: 'left' },
+                  { id: 'drn-download', page: 2, title: 'Download results', text: 'Job finished — click to download your ZIP.', placement: 'left' },
+                  { id: 'drn-save', page: 2, title: 'Save this run', text: 'Save so you can reopen it from Account → My Models.', placement: 'left' },
                 ];
+                // Mode picker shows before page tabs matter; keep those tips with page 1.
+                const pageForTips = showModeSelection || !locationMode ? 1 : currentPage;
+                const steps = allSteps.filter((s) => s.page === pageForTips);
                 let activeId = null;
                 if (showModeSelection || !locationMode) activeId = 'drn-mode-single';
                 else if (currentPage === 1 && selectedLocations.length === 0) activeId = 'drn-map';
@@ -1999,14 +2002,12 @@ export default function DRNConfig({ savedData }) {
                 else if (fullPipelineStatus === 'completed' && !isModelSaved) activeId = 'drn-download';
                 else if (fullPipelineStatus === 'completed') activeId = 'drn-save';
 
-                const stepIndex = Math.max(0, steps.findIndex((s) => s.id === activeId));
-                const step = steps[stepIndex] || null;
                 return (
                   <CoachTour
+                    key={`drn-coach-page-${pageForTips}`}
                     storageKey="drn_coach_tour_dismissed"
-                    step={step}
-                    stepNumber={stepIndex + 1}
-                    stepCount={steps.length}
+                    steps={steps}
+                    activeStepId={activeId}
                   />
                 );
               })()}

@@ -12,6 +12,15 @@ import { useAuth } from '@/contexts/AuthContext';
 import userService from '@/services/userService';
 import 'leaflet/dist/leaflet.css';
 import { usStates } from "@/data/usStates"; // Import state codes
+
+// Retina displays request iconRetinaUrl. Without it Leaflet asks for
+// marker-icon-2x.png next to the page (/model/...), and nginx returns HTML.
+delete L.Icon.Default.prototype._getIconUrl;
+L.Icon.Default.mergeOptions({
+  iconUrl: "/images/marker-icon.png",
+  iconRetinaUrl: "/images/marker-icon-2x.png",
+  shadowUrl: "/images/marker-shadow.png",
+});
 import {
   formatLocationLimit,
   getLocationLimit,
@@ -4317,15 +4326,17 @@ export default function SCEPTERConfig({ savedData, freshSession = false }) {
           <Card className="mt-5 rounded-2xl shadow-lg p-6">
             <CardContent className="space-y-6">
               {!savedData && (() => {
-                const steps = [
-                  { id: 'scepter-add-sites', title: 'Add a site', text: 'Click the map, paste coordinates, or choose Use USGS sites to add at least one site.', placement: 'left' },
-                  { id: 'scepter-save', title: 'Save Model', text: 'Click Save Model so you can reopen this run later from Account → My Models.', placement: 'left' },
-                  { id: 'scepter-continue', title: 'Run Spin-Up', text: 'Click “Run Spin-Up and Continue” to start spin-up.', placement: 'left' },
-                  { id: 'scepter-spinup-status', title: 'Check spin-up', text: 'Click Check status below until spin-up is completed.', placement: 'left' },
-                  { id: 'scepter-run', title: 'Run Model', text: 'Set practice variables, then click Run Model after spin-up finishes.', placement: 'left' },
-                  { id: 'scepter-model-status', title: 'Check model status', text: 'Click Check status while the model run is in progress.', placement: 'left' },
-                  { id: 'scepter-download', title: 'Download results', text: 'Model finished — click Download for your ZIP.', placement: 'left' },
+                const allSteps = [
+                  { id: 'scepter-add-sites', page: 1, title: 'Add a site', text: 'Click the map, paste coordinates, or choose Use USGS sites to add at least one site.', placement: 'left' },
+                  { id: 'scepter-save', page: 1, title: 'Save Model', text: 'Click Save Model so you can reopen this run later from Account → My Models.', placement: 'left' },
+                  { id: 'scepter-continue', page: 1, title: 'Run Spin-Up', text: 'Click “Run Spin-Up and Continue” to start spin-up.', placement: 'left' },
+                  { id: 'scepter-spinup-status', page: 1, title: 'Check spin-up', text: 'Click Check status below until spin-up is completed.', placement: 'left' },
+                  { id: 'scepter-save', page: 2, title: 'Save Model', text: 'Optional: save a new model with your practice variables from Account → My Models.', placement: 'left' },
+                  { id: 'scepter-run', page: 2, title: 'Run Model', text: 'Set practice variables, then click Run Model.', placement: 'left' },
+                  { id: 'scepter-model-status', page: 2, title: 'Check model status', text: 'Click Check status while the model run is in progress.', placement: 'left' },
+                  { id: 'scepter-download', page: 2, title: 'Download results', text: 'Model finished — click Download for your ZIP.', placement: 'left' },
                 ];
+                const steps = allSteps.filter((s) => s.page === currentPage);
                 let activeId = null;
                 if (currentPage === 1 && selectedLocations.length < 1) activeId = 'scepter-add-sites';
                 else if (currentPage === 1 && canContinueToStep2 && !activeModelId) activeId = 'scepter-save';
@@ -4337,16 +4348,13 @@ export default function SCEPTERConfig({ savedData, freshSession = false }) {
                 else if (currentPage === 2 && modelRunInProgress) activeId = 'scepter-model-status';
                 else if (currentPage === 2 && modelRunCompleted) activeId = 'scepter-download';
                 else if (currentPage === 2 && hasModelRunIds && !modelRunCompleted) activeId = 'scepter-model-status';
-                else if (currentPage === 2 && !spinupIsCompleted) activeId = 'scepter-continue';
 
-                const stepIndex = Math.max(0, steps.findIndex((s) => s.id === activeId));
-                const step = activeId ? steps[stepIndex] : null;
                 return (
                   <CoachTour
+                    key={`scepter-coach-page-${currentPage}`}
                     storageKey="scepter_coach_tour_dismissed"
-                    step={step}
-                    stepNumber={activeId ? stepIndex + 1 : steps.length}
-                    stepCount={steps.length}
+                    steps={steps}
+                    activeStepId={activeId}
                   />
                 );
               })()}

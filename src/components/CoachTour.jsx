@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { HelpCircle, X } from 'lucide-react';
 
@@ -25,16 +25,39 @@ const writeDismissed = (storageKey, value) => {
 
 /**
  * Speech-balloon coach mark anchored to [data-coach-id="..."].
- * Parent chooses which step is active based on current UI state.
+ * Parent chooses which tip is active from current UI state.
  */
 export default function CoachTour({
   storageKey,
-  step = null, // { id, title, text, placement?: 'left'|'right'|'top'|'bottom' }
+  /** Tips for the current page/screen only. */
+  steps = null,
+  /** Id of the UI-suggested step within `steps`. */
+  activeStepId = null,
+  /** Legacy single-step API. */
+  step = null,
   stepNumber = 1,
   stepCount = 1,
 }) {
   const [dismissed, setDismissed] = useState(() => readDismissed(storageKey));
   const [coords, setCoords] = useState(null);
+
+  const stepList = useMemo(
+    () => (Array.isArray(steps) && steps.length > 0 ? steps : null),
+    [steps]
+  );
+
+  const suggestedIndex = stepList
+    ? stepList.findIndex((s) => s.id === activeStepId)
+    : Math.max(0, stepNumber - 1);
+  const hasSuggested = stepList
+    ? Boolean(activeStepId) && suggestedIndex >= 0
+    : Boolean(step?.id);
+
+  const resolvedIndex = hasSuggested ? suggestedIndex : -1;
+  const resolvedStep =
+    resolvedIndex < 0 ? null : stepList ? stepList[resolvedIndex] || null : step;
+  const resolvedStepNumber = resolvedIndex >= 0 ? resolvedIndex + 1 : stepNumber;
+  const resolvedStepCount = stepList ? stepList.length : stepCount;
 
   const dismiss = useCallback(() => {
     setDismissed(true);
@@ -47,11 +70,11 @@ export default function CoachTour({
   }, [storageKey]);
 
   const updatePosition = useCallback(() => {
-    if (dismissed || !step?.id) {
+    if (dismissed || !resolvedStep?.id) {
       setCoords(null);
       return;
     }
-    const el = document.querySelector(`[data-coach-id="${step.id}"]`);
+    const el = document.querySelector(`[data-coach-id="${resolvedStep.id}"]`);
     if (!el) {
       setCoords(null);
       return;
@@ -61,7 +84,7 @@ export default function CoachTour({
       setCoords(null);
       return;
     }
-    const placement = step.placement || 'left';
+    const placement = resolvedStep.placement || 'left';
     const gap = 12;
     let top = r.top + r.height / 2;
     let left = r.left;
@@ -78,22 +101,22 @@ export default function CoachTour({
       left = r.left + r.width / 2;
       top = r.bottom + gap;
     }
-    setCoords({ top, left, placement, width: r.width, height: r.height });
-  }, [dismissed, step]);
+    setCoords({ top, left, placement });
+  }, [dismissed, resolvedStep]);
 
   useLayoutEffect(() => {
     updatePosition();
-  }, [updatePosition, step?.id, stepNumber]);
+  }, [updatePosition, resolvedStep?.id, resolvedStepNumber]);
 
   useEffect(() => {
-    if (dismissed || !step?.id) return undefined;
+    if (dismissed || !resolvedStep?.id) return undefined;
 
     const onScrollOrResize = () => updatePosition();
     window.addEventListener('resize', onScrollOrResize);
     window.addEventListener('scroll', onScrollOrResize, true);
     const interval = window.setInterval(updatePosition, 500);
 
-    const el = document.querySelector(`[data-coach-id="${step.id}"]`);
+    const el = document.querySelector(`[data-coach-id="${resolvedStep.id}"]`);
     if (el) {
       el.classList.add(HIGHLIGHT_CLASS);
       el.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'smooth' });
@@ -107,7 +130,7 @@ export default function CoachTour({
         node.classList.remove(HIGHLIGHT_CLASS);
       });
     };
-  }, [dismissed, step?.id, updatePosition]);
+  }, [dismissed, resolvedStep?.id, updatePosition]);
 
   const restartButton = (
     <button
@@ -124,7 +147,7 @@ export default function CoachTour({
     return <div className="mb-3">{restartButton}</div>;
   }
 
-  if (!step?.id || !coords) {
+  if (!resolvedStep?.id || !coords) {
     return (
       <div className="mb-3 flex items-center justify-between gap-2">
         <span className="text-xs text-gray-500">Guide ready — follow the balloon on the page.</span>
@@ -168,7 +191,7 @@ export default function CoachTour({
         <div className={arrowByPlacement[coords.placement] || arrowByPlacement.left} />
         <div className="mb-1 flex items-start justify-between gap-2">
           <div className="text-[11px] font-semibold uppercase tracking-wide text-green-800/70">
-            Step {stepNumber} of {stepCount}
+            Step {resolvedStepNumber} of {resolvedStepCount}
           </div>
           <button
             type="button"
@@ -179,10 +202,10 @@ export default function CoachTour({
             <X className="h-3.5 w-3.5" />
           </button>
         </div>
-        {step.title ? (
-          <div className="mb-0.5 text-sm font-semibold text-green-900">{step.title}</div>
+        {resolvedStep.title ? (
+          <div className="mb-0.5 text-sm font-semibold text-green-900">{resolvedStep.title}</div>
         ) : null}
-        <p className="text-sm leading-snug text-green-900/90">{step.text}</p>
+        <p className="text-sm leading-snug text-green-900/90">{resolvedStep.text}</p>
         <button
           type="button"
           onClick={dismiss}
